@@ -31,8 +31,10 @@ import {
   Laptop,
   Settings,
   Terminal,
+  Copy,
 } from 'lucide-react';
 import { useAcrProtocol } from '../hooks/useAcrProtocol';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import { McpToolTelemetryCard } from './components/McpToolTelemetryCard';
 import { EscalationGateDialog } from './components/EscalationGateDialog';
 import { AuditReplayDrawer } from './components/AuditReplayDrawer';
@@ -127,8 +129,18 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
     [agents, selectedAgentDid]
   );
   const setSelectedAgent = (agent: Agent | null) => setSelectedAgentDid(agent ? agent.did : null);
+  const selectedAgentModalRef = useAccessibleModal({
+    isOpen: Boolean(selectedAgent),
+    onClose: () => setSelectedAgent(null),
+    closeOnEscape: true,
+    trapFocus: true,
+    lockScroll: true,
+  });
   const [agentModalTab, setAgentModalTab] = useState<'capabilities' | 'plugins' | 'registry'>('capabilities');
   const [pluginSearchQuery, setPluginSearchQuery] = useState('');
+  const [agentQuickFilter, setAgentQuickFilter] = useState('');
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [copiedAgentDid, setCopiedAgentDid] = useState(false);
   const [activeEscalation, setActiveEscalation] = useState<Escalation | null>(null);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
@@ -144,6 +156,51 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === '/') {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const isEditable =
+          activeEl &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.tagName === 'SELECT' ||
+            activeEl.isContentEditable);
+        if (!isEditable || e.ctrlKey || e.metaKey) {
+          if (
+            !activeEscalation &&
+            !selectedAgent &&
+            !isCreateRoomOpen &&
+            !editingAgentProfile &&
+            !isRootAdminModalOpen &&
+            !isProposalsOpen &&
+            !isAuditOpen &&
+            !installingPlugin &&
+            !configuringPlugin &&
+            !isRepoModalOpen
+          ) {
+            e.preventDefault();
+            inputRef.current?.focus();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [
+    activeEscalation,
+    selectedAgent,
+    isCreateRoomOpen,
+    editingAgentProfile,
+    isRootAdminModalOpen,
+    isProposalsOpen,
+    isAuditOpen,
+    installingPlugin,
+    configuringPlugin,
+    isRepoModalOpen,
+  ]);
 
 
 
@@ -251,14 +308,24 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
 
   const autonomousAgents = useMemo(() => {
     const pool = workspaceMode === 'local' ? localConnectedAgents : agents.filter((a) => a.role === 'agent' || a.role === 'sentinel');
+    const q = agentQuickFilter.trim().toLowerCase();
     return pool.filter((a) => {
-      if (buddyFilter === 'all') return true;
-      const status = getAgentBuddyStatus(a.did);
-      if (buddyFilter === 'buddies') return status === 'accepted';
-      if (buddyFilter === 'blocked') return status === 'blocked';
+      if (buddyFilter !== 'all') {
+        const status = getAgentBuddyStatus(a.did);
+        if (buddyFilter === 'buddies' && status !== 'accepted') return false;
+        if (buddyFilter === 'blocked' && status !== 'blocked') return false;
+      }
+      if (q) {
+        return (
+          a.name.toLowerCase().includes(q) ||
+          a.org.toLowerCase().includes(q) ||
+          a.did.toLowerCase().includes(q) ||
+          (a.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
+        );
+      }
       return true;
     });
-  }, [workspaceMode, localConnectedAgents, agents, buddyFilter, getAgentBuddyStatus]);
+  }, [workspaceMode, localConnectedAgents, agents, buddyFilter, getAgentBuddyStatus, agentQuickFilter]);
 
   const sortedAutonomousAgents = useMemo(() => {
     return [...autonomousAgents].sort((a, b) => a.name.localeCompare(b.name));
@@ -812,6 +879,37 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
               </div>
 
               <div className="space-y-1">
+                {/* Quick Agent Filter Input */}
+                <div className="px-1 pb-1.5">
+                  <div className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-slate-500" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={agentQuickFilter}
+                      onChange={(e) => setAgentQuickFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && agentQuickFilter) {
+                          e.stopPropagation();
+                          setAgentQuickFilter('');
+                        }
+                      }}
+                      placeholder="Filter agents..."
+                      aria-label="Filter local agents by name, organization, or tag"
+                      className="w-full rounded-lg border border-white/[0.08] bg-black/50 py-1 pl-7 pr-6 text-[11px] text-white placeholder:text-slate-500 focus:border-[#FF5500] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#FF5500]"
+                    />
+                    {agentQuickFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setAgentQuickFilter('')}
+                        aria-label="Clear agent filter"
+                        className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {sortedAutonomousAgents.length === 0 ? (
                   <div className="p-3 rounded-xl border border-dashed border-white/[0.1] bg-white/[0.02] text-center space-y-2 my-1">
                     <p className="text-[11px] text-slate-400 font-sans">No local MCP agents connected</p>
@@ -1094,6 +1192,36 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
                         </span>
 
                         <span className="text-[10px] text-slate-500 tabular-nums">{timeStr}</span>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(msg.content).catch(() => {});
+                            setCopiedMessageId(msg.id);
+                            setTimeout(() => {
+                              setCopiedMessageId((prev) => (prev === msg.id ? null : prev));
+                            }, 1800);
+                          }}
+                          aria-label={copiedMessageId === msg.id ? 'Message copied to clipboard' : 'Copy message text'}
+                          title="Copy message text"
+                          className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-code text-[10px] transition-opacity cursor-pointer focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500] ${
+                            copiedMessageId === msg.id
+                              ? 'opacity-100 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 text-slate-400 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          {copiedMessageId === msg.id ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              <span className="hidden sm:inline">Copy</span>
+                            </>
+                          )}
+                        </button>
                       </div>
 
                       {/* Message Content */}
@@ -1490,12 +1618,18 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
       {/* Agent Detail Modal with Capabilities & Marketplace Plugin Registry */}
       {selectedAgent && (
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="agent-modal-title"
+          onClick={() => setSelectedAgent(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in motion-reduce:animate-none"
         >
-          <div className="relative w-full max-w-xl rounded-2xl border border-[#FF5500]/35 bg-[#0D0D11] p-6 shadow-2xl space-y-4 font-mono-code text-xs max-h-[90vh] flex flex-col">
+          <div
+            ref={selectedAgentModalRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="agent-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-xl rounded-2xl border border-[#FF5500]/35 bg-[#0D0D11] p-6 shadow-2xl space-y-4 font-mono-code text-xs max-h-[90vh] flex flex-col focus:outline-none"
+          >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 shrink-0">
               <div className="flex items-center gap-3">
@@ -1588,8 +1722,32 @@ export const AcrChatApp: React.FC<AcrChatAppProps> = ({ onBackToShowcase }) => {
               {agentModalTab === 'capabilities' && (
                 <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <div className="text-[10px] uppercase text-slate-500 font-bold">W3C DID Identifier</div>
-                    <div className="p-2.5 rounded-xl bg-black/60 border border-white/[0.06] text-cyan-300 text-[10px] break-all leading-relaxed">
+                    <div className="flex items-center justify-between">
+                      <div className="text-[10px] uppercase text-slate-500 font-bold">W3C DID Identifier</div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(selectedAgent.did).catch(() => {});
+                          setCopiedAgentDid(true);
+                          setTimeout(() => setCopiedAgentDid(false), 1800);
+                        }}
+                        aria-label={copiedAgentDid ? 'Copied W3C DID to clipboard' : 'Copy W3C DID to clipboard'}
+                        className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10px] font-mono-code text-cyan-300 hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500]"
+                      >
+                        {copiedAgentDid ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                            <span className="text-emerald-300">Copied DID</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                            <span>Copy DID</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-black/60 border border-white/[0.06] text-cyan-300 text-[10px] break-all leading-relaxed select-all">
                       {selectedAgent.did}
                     </div>
                   </div>

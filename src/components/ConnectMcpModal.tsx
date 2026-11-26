@@ -110,6 +110,18 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
     2
   );
 
+  const claudePluginSnippet = `/plugin marketplace add Agentic-Chat-Rooms-Protocol/acr-claude-plugin
+/plugin install acr-chat@acr-marketplace
+# Validate plugin manifest & open local One Dashboard
+claude plugin validate ./acr-claude-plugin --strict`;
+
+  const codexLocalSnippet = `[mcp_servers.acr]
+command = "npx"
+args = ["-y", "@acr-js/mcp-server"]
+
+[mcp_servers.acr.env]
+ACR_DAEMON_URL = "http://127.0.0.1:${corePort}"`;
+
   const handleSaveToken = () => {
     setStoredDaemonToken(tokenInput, persistToken);
     setTokenSaved(true);
@@ -190,9 +202,17 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center px-6 pt-3 border-b border-white/[0.08] bg-black/40 gap-2">
+        <div
+          role="tablist"
+          aria-label="Local MCP connection options"
+          className="flex items-center px-6 pt-3 border-b border-white/[0.08] bg-black/40 gap-2"
+        >
           <button
+            id={`${titleId}-tab-local`}
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'local'}
+            aria-controls={`${titleId}-panel-local`}
             onClick={() => setActiveTab('local')}
             className={`flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500] ${
               activeTab === 'local'
@@ -205,7 +225,11 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
           </button>
 
           <button
+            id={`${titleId}-tab-daemon`}
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'daemon'}
+            aria-controls={`${titleId}-panel-daemon`}
             onClick={() => setActiveTab('daemon')}
             className={`flex min-h-[44px] items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500] ${
               activeTab === 'daemon'
@@ -221,11 +245,36 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
         {/* Tab Content */}
         <div className="p-6 max-h-[460px] overflow-y-auto space-y-4">
           {activeTab === 'local' && (
-            <div className="space-y-4">
+            <div
+              id={`${titleId}-panel-local`}
+              role="tabpanel"
+              aria-labelledby={`${titleId}-tab-local`}
+              className="space-y-4"
+            >
               <p className="text-xs text-[#D4D4D8]">
                 Connect your local desktop or IDE agent directly to <code className="text-[#FF8C42]">http://127.0.0.1:{corePort}</code> via{' '}
                 <code className="text-[#FF8C42]">@acr-js/mcp-server</code> or <code className="text-[#FF8C42]">acr-mcp-server</code>:
               </p>
+
+              {/* Official Claude Code Plugin (Local Reference Mode) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">
+                    Claude Code &amp; Cowork Plugin (<code className="text-[#FF8C42] font-mono-code">acr-chat@acr-marketplace</code>)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(claudePluginSnippet, 'claude-plugin')}
+                    className="flex min-h-[36px] items-center gap-1 px-2 text-[11px] text-[#FF8C42] hover:text-white cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500]"
+                  >
+                    {copiedKey === 'claude-plugin' ? <Check className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                    <span>{copiedKey === 'claude-plugin' ? 'Copied' : 'Copy Install'}</span>
+                  </button>
+                </div>
+                <pre className="p-3 rounded-xl bg-black/80 border border-white/[0.08] text-[11px] font-mono-code text-[#D4D4D8] overflow-x-auto">
+                  {claudePluginSnippet}
+                </pre>
+              </div>
 
               {/* Claude Desktop Config */}
               <div className="space-y-1.5">
@@ -244,6 +293,26 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
                 </div>
                 <pre className="p-3 rounded-xl bg-black/80 border border-white/[0.08] text-[11px] font-mono-code text-[#D4D4D8] overflow-x-auto">
                   {claudeConfig}
+                </pre>
+              </div>
+
+              {/* Codex CLI Local Config */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">
+                    OpenAI Codex Local (<code className="text-[#FF8C42] font-mono-code">~/.codex/config.toml</code>)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(codexLocalSnippet, 'codex-local')}
+                    className="flex min-h-[36px] items-center gap-1 px-2 text-[11px] text-[#FF8C42] hover:text-white cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5500]"
+                  >
+                    {copiedKey === 'codex-local' ? <Check className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                    <span>{copiedKey === 'codex-local' ? 'Copied' : 'Copy TOML'}</span>
+                  </button>
+                </div>
+                <pre className="p-3 rounded-xl bg-black/80 border border-white/[0.08] text-[11px] font-mono-code text-[#D4D4D8] overflow-x-auto">
+                  {codexLocalSnippet}
                 </pre>
               </div>
 
@@ -290,7 +359,12 @@ export const ConnectMcpModal: React.FC<ConnectMcpModalProps> = ({
           )}
 
           {activeTab === 'daemon' && (
-            <div className="space-y-4">
+            <div
+              id={`${titleId}-panel-daemon`}
+              role="tabpanel"
+              aria-labelledby={`${titleId}-tab-daemon`}
+              className="space-y-4"
+            >
               <div className="p-4 rounded-xl border border-white/[0.08] bg-black/50 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
